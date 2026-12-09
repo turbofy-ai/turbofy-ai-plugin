@@ -97,6 +97,24 @@ export const schema = builder.build({
 
 Field factories include `string`, `integer`, `float`, `boolean`, `id`, `email`, `phone`, `url`, `date`, `dateTime`, `time`, `timestamp`, `json`, `ipAddress`, list variants, `enum`, `dynamicField`, and `localizedString`.
 
+### Signed-out visitors (guests)
+
+On a deployed app, a signed-out visitor automatically gets a guest identity (an httpOnly cookie, 30 days, renewed while used). Use it for no-login features such as guest chats, carts, or request forms:
+
+- Give the table `directives: ["@public_create"]` and **not** `"@public_read"`. Each guest then owns the rows it creates (`pbac0sub = "guest#<id>"`), can read and update only those, and receives their WebSocket updates. `@public_read` would expose every visitor's rows to everyone.
+- Flows that write on a guest's behalf forward the trigger record's `pbac0sub` as `dynamicArgs.ownerSub`, as for signed-in users.
+- On sign-up or login, everything the guest owns moves to the account. Opt a table out with `guestClaim: false` in its options when its rows must not follow the person:
+
+```ts
+const DraftTable = builder.table(
+  "Draft",
+  { body: builder.fields.string() },
+  { directives: ["@public_create"], guestClaim: false },
+);
+```
+
+Limits: 1,000 records per guest, rate-limited guest creation per IP, no automatic cleanup of unclaimed guest rows, and no private files for guests. The editor preview does not act as a guest; verify guest features on the deployed app.
+
 ### Searchable tables
 
 Add `"@fts_searchable"` to a table's `directives` to index it for

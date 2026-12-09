@@ -1,6 +1,6 @@
 ---
 name: turbofy-flows
-description: "Create, edit, or debug Turbofy automation flows: triggers, webhooks, branches, loops, schedules, dynamic step parameters, secret references, cloud functions, and run logs through the hosted MCP. Validate and push flow.ts using flowBuilder. For database schemas use turbofy-platform."
+description: "Create, edit, or debug Turbofy automation flows: triggers, webhooks, branches, loops, schedules, dynamic step parameters, secret references, cloud functions (including functions apps call directly with callFunction), and run logs through the hosted MCP. Validate and push flow.ts using flowBuilder. For database schemas use turbofy-platform."
 ---
 
 # Turbofy Flows
@@ -49,12 +49,12 @@ import { cloudFunctionBuilder } from "@turbofy-ai/app-runtime/dsl";
 
 export const cloudFunction = cloudFunctionBuilder.buildFunction({
   name: "transform-order",
-  runtime: "NODEJS_22_X",
+  runtime: "NODEJS_24_X",
   entry: "index.ts",
 });
 ```
 
-Write `index.ts` with a named `handler` export using the Lambda Function URL event/response contract. Node.js 22 and 24 runtimes bundle TypeScript/JavaScript into a CommonJS deployment artifact. Put npm dependencies in the function's own `package.json` and generate `package-lock.json` with `npm install` there. Push uses `npm ci --ignore-scripts`; use Docker for native dependencies or install scripts. Imports must stay within the function directory and its dependencies.
+Write `index.ts` with a named `handler` export using the Lambda Function URL event/response contract. Use `NODEJS_24_X` for new functions; `NODEJS_22_X` remains for existing ones. Both runtimes bundle TypeScript/JavaScript into a CommonJS deployment artifact. Put npm dependencies in the function's own `package.json` and generate `package-lock.json` with `npm install` there. Push uses `npm ci --ignore-scripts`; use Docker for native dependencies or install scripts. Imports must stay within the function directory and its dependencies.
 
 Reference the function in `flow.ts`:
 
@@ -76,10 +76,10 @@ For Docker, declare `{ name: "transform-order", runtime: "DOCKER" }` and place a
 
 ### Secrets in cloud functions
 
-A cloud function never receives a secret's value. A secret param such as `TURBOFY_WORKSPACE_SECRET_NAME` arrives as the placeholder `{{turbofy:secret:TURBOFY_WORKSPACE_SECRET_NAME}}`. To use it, send the request through the Turbofy secret broker with `@turbofy-ai/secrets`. The broker puts the real value in place and redacts it from the response.
+A cloud function never receives a secret's value. A secret param such as `TURBOFY_WORKSPACE_SECRET_NAME` arrives as the placeholder `{{turbofy:secret:TURBOFY_WORKSPACE_SECRET_NAME}}`. To use it, send the request through the Turbofy secret broker with `@turbofy-ai/functions`. The broker puts the real value in place and redacts it from the response.
 
 ```ts
-import { createSecretFetch, secret } from "@turbofy-ai/secrets";
+import { createSecretFetch, secret } from "@turbofy-ai/functions";
 
 export const handler = async (event) => {
   const fetch = createSecretFetch(event);
@@ -92,14 +92,80 @@ export const handler = async (event) => {
 
 - `createSecretFetch(event)` takes the raw Function URL event or its parsed body. It throws "This invocation received no Turbofy secrets…" when the step passed no secret params.
 - `secret(path)` takes the step param name, dot-separated when nested (`"auth.token"`). The placeholder is safe to log or return.
-- Placeholders work only in header values and URL query values. A placeholder in the body fails with `PLACEHOLDER_NOT_ALLOWED`.
+- Placeholders work in header values, URL query values and the body. In the body the value is inserted as is, without escaping. A placeholder anywhere else, such as the URL host or path, fails with `PLACEHOLDER_NOT_ALLOWED`.
 - The destination must use HTTPS on the default port, and its host must be in the secret's allowed hosts; otherwise the request fails with `HOST_NOT_ALLOWED`. Only a workspace admin can set allowed hosts, in the dashboard. Tell the user which host to add.
 - Only secrets passed to this step can be used; others fail with `SECRET_NOT_GRANTED`.
 - Redirects are returned, not followed.
 - Broker rejections throw `SecretBrokerError` with `code`, `status` and `message`.
 - Never put secret values in function code or load them any other way, and never call the API with the global `fetch` plus a secret.
 
-Packaging: add `"@turbofy-ai/secrets": "^0.0.1"` to the function's `package.json` and run `npm install` there; push bundles it like any other dependency. Single-file uploads on the Node.js 22/24 runtimes get the package automatically. Docker images must install it themselves, for example with `npm install @turbofy-ai/secrets` in the `Dockerfile`. Requires Node.js 22.12 or later; ESM and CommonJS handlers both work.
+Packaging: add `"@turbofy-ai/functions": "^0.1.1"` to the function's `package.json` and run `npm install` there; push bundles it like any other dependency. Single-file uploads on the Node.js 22/24 runtimes get the package automatically. Docker images must install it themselves, for example with `npm install @turbofy-ai/functions` in the `Dockerfile`. Requires Node.js 22.12 or later; ESM and CommonJS handlers both work. The package was called `@turbofy-ai/secrets`; that name still works and re-exports the same helpers, so existing functions need no change. Use `@turbofy-ai/functions` in new code.
+
+### Callable functions
+
+A function that declares `callable` can be called directly from an app block with `callFunction(name, input)`, without a flow run. Use it when a user action needs a server-side answer quickly, for example starting a payment. Each call gets grants for the declared secrets and tables that last for that invocation only.
+
+```ts
+export const cloudFunction = cloudFunctionBuilder.buildFunction({
+  name: "checkout",
+  runtime: "NODEJS_24_X",
+  entry: "index.ts",
+  callable: {
+    secrets: { apiKey: "<secret id>" },
+    data: { read: ["Product"], create: ["Order"] },
+    // allow: ["user", "guest"] is the default; add "anonymous" for callers with only the workspace API key
+  },
+});
+```
+
+- `callable.secrets` maps the name the code passes to `secret(name)` to a workspace secret id. The secret's allowed hosts apply as for flow steps.
+- `callable.data.read` and `callable.data.create` list the tables the function may read or create records in, by table name or id. Push rejects tables the workspace does not have.
+- `callable.allow` lists who may call besides workspace admins: `"user"` (signed in), `"guest"` (signed-out visitor on a deployed app) and `"anonymous"` (workspace API key only).
+- Unknown keys under `callable` or `callable.data` are rejected, so a typo cannot deploy a function without its grant.
+- `flow_push` deploys only functions a flow references, so reference the callable function from a flow step and push that flow to deploy it.
+
+```ts
+import {
+  createDataClient,
+  createSecretFetch,
+  isWarmup,
+  readCaller,
+  readInput,
+  secret,
+} from "@turbofy-ai/functions";
+
+export const handler = async (event) => {
+  if (isWarmup(event)) return { warm: true };
+  const { productIds } = readInput(event);
+  const caller = readCaller(event); // { kind: "user" | "guest" | "anonymous" | "admin", sub? }
+  const data = createDataClient(event);
+  const products = await data.batchGet("Product", productIds);
+  const order = await data.create("Order", { total: 10 }); // owned by the caller
+  const fetch = createSecretFetch(event);
+  // ...
+  return { orderId: order.id };
+};
+```
+
+- `readInput(event)` returns the `input` the block passed; `readCaller(event)` says who called.
+- `createDataClient(event)` offers `get(table, id)`, `batchGet(table, ids)`, `list(table, { limit?, nextToken? })` returning `{ items, nextToken }`, and `create(table, fields)`. Created records belong to the caller; for a signed-out visitor that is their guest identity, and the guest's record limits apply. Tables not declared are refused with `DataAccessError` (`FORBIDDEN`). Anonymous callers cannot create records.
+- The return value is the response body. A status of 500 or more reaches the app as 502 without details.
+- A call must answer within 25 seconds, or the app receives 504 (`FUNCTION_TIMEOUT`) and the grants end. The function keeps running without them, so later secret fetches and data access fail. Start longer work from a flow instead.
+- Calls are not retried automatically. If the app may retry a call with side effects (a payment, an order), pass an idempotency key in the input and check it first.
+
+In the block, import `callFunction` from `@/api`:
+
+```tsx
+import { callFunction } from "@/api";
+
+useEffect(() => {
+  void callFunction("checkout", undefined, { warmup: true }).catch(() => {});
+}, []);
+
+const { orderId } = await callFunction<{ orderId: string }>("checkout", { productIds });
+```
+
+`{ warmup: true }` invokes the function with a warmup event so the first real call skips the cold start; return early on `isWarmup(event)` as above. `callFunction` rejects when the function refuses the call or fails, so catch it and keep the user's input. After every call except a warmup, loaded app data refreshes in the background.
 
 ## Runtime model
 
@@ -241,7 +307,7 @@ Runtime behavior:
 - Static values are stored as written.
 - `flowBuilder.js("<expression>")` evaluates against `state` when the step runs.
 - `flowBuilder.secret("<secret-record-id>")` resolves a managed secret just in time.
-- Cloud functions receive a placeholder instead of the value and use it through `@turbofy-ai/secrets`. See [Secrets in cloud functions](#secrets-in-cloud-functions).
+- Cloud functions receive a placeholder instead of the value and use it through `@turbofy-ai/functions`. See [Secrets in cloud functions](#secrets-in-cloud-functions).
 - To return an object literal from `js`, wrap it: `flowBuilder.js("({ id: state.x.id })")`.
 - Markers inside arrays are not addressable; wrap the whole array in one `js(...)` expression.
 - Discover secret ids with `data_list { ofType: "secret" }` or the `flow_pull` result. Values are created and managed in the dashboard and must never appear in source.
@@ -258,11 +324,11 @@ Ordinary factories follow `flowBuilder.step.<type>(name, { params, description?,
 | Read              | `type`, `batchGetType`, `listType`, `listTypeByParent`                                                                         |
 | Logic/integration | `logic`, `httpRequest`, `cloudFunction`, `notifyWebSocket`, `googleSearch`, `linkScraper`, `htmlToPdf`, `extractImageMetadata` |
 | Control           | `branch`, `forEach`                                                                                                            |
-| AI/media          | `genericAI`, `elevenLabsTTS`                                                                                                   |
+| AI                | `genericAI`                                                                                                                    |
 
 The result of each step is stored at `state.<stepName>`. Consult the scaffold typings and validation errors for the exact parameter shape of the selected step.
 
-`genericAI` operations include `generateText`, `generateObject`, `streamText`, `embed`, and `generateImage`. With `streamText`, downstream steps run for published stream chunks and the final result; each chunk contains the accumulated text. This is useful for updating one draft record throughout generation.
+`genericAI` operations include `generateText`, `generateObject`, `streamText`, and `embed`. With `streamText`, downstream steps run for published stream chunks and the final result; each chunk contains the accumulated text. This is useful for updating one draft record throughout generation.
 
 For `generateText`, `generateObject`, and `streamText`, use the workspace model. Turbofy bills the run, and the step takes no `apiKey`:
 
@@ -277,7 +343,7 @@ flowBuilder.step.genericAI("draft", {
 }),
 ```
 
-`"auto"` means the workspace's current default platform model. `flow_push` replaces it with that model's id before saving. After a successful push, keep the id written back into `flow.ts`. Do not invent one: no tool lists workspace models. An id already present in a pulled flow is valid and should stay. An unknown id, or one this workspace cannot run, fails push — write `"auto"` instead. If a saved model is later removed or the workspace can no longer use it, the step runs the current default. `embed` and `generateImage` cannot use `provider: "workspace"`; they still take the caller's `apiKey` secret.
+`"auto"` means the workspace's current default platform model. `flow_push` replaces it with that model's id before saving. After a successful push, keep the id written back into `flow.ts`. Do not invent one: no tool lists workspace models. An id already present in a pulled flow is valid and should stay. An unknown id, or one this workspace cannot run, fails push — write `"auto"` instead. If a saved model is later removed or the workspace can no longer use it, the step runs the current default. `embed` cannot use `provider: "workspace"`; it still takes the caller's `apiKey` secret.
 
 ## Branches
 
@@ -375,80 +441,6 @@ export const flow = flowBuilder.buildFlow({
 - A flow run permits **1,000 total loop iterations**, shared across all loops, nested loops, and matching paths. Outer iterations count too: a 10-item outer loop with a 10-item inner loop in every iteration uses 110 iterations.
 - Static arrays over 1,000 items fail DSL/push validation. Dynamic arrays are checked after evaluation at runtime. Nested totals are enforced by a shared runtime counter as loops are reached; validation does not precompute every nested or dynamic expansion.
 - A separate budget of **2,500 durable operations per execution** also applies. Steps, iteration/branch contexts, and retries consume it, so complex bodies can reach this budget before the iteration limit. A limit failure stops further work; calls already in flight may finish. Use `debug: true` and inspect `step-error` logs when investigating a limit failure.
-
-## Image generation and editing
-
-Use `genericAI` with `operation: "generateImage"`.
-
-```ts
-flowBuilder.step.genericAI("heroImage", {
-  params: {
-    operation: "generateImage",
-    apiKey: flowBuilder.secret("<secret-record-id>"),
-    model: { provider: "openai", model: "gpt-image-2.5-flare" },
-    prompt: flowBuilder.js("`Product photo of ${state.onProductCreated.name} on white`"),
-    size: "1024x1024",
-    outputFilename: flowBuilder.js("`${state.onProductCreated.id}-hero.png`"),
-  },
-}),
-flowBuilder.step.updateType("saveImage", {
-  params: {
-    ofType: "<product-table-id>",
-    id: flowBuilder.js("state.onProductCreated.id"),
-    fields: flowBuilder.js("({ imageUrl: state.heroImage.value.images[0].url })"),
-  },
-}),
-```
-
-Providers and representative models (`model` accepts any id the provider serves):
-
-| Provider          | Models                                                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `openai`          | `gpt-image-2.5-sunburst` (precision, editing), `gpt-image-2.5-flare` (fast), `gpt-image-2`                          |
-| `google`          | `gemini-3-pro-image-preview`, `gemini-3.1-flash-image-preview`, `imagen-4.0-generate-001`                           |
-| `xai`             | `grok-imagine-image`, `grok-imagine-image-quality`                                                                  |
-| `fal`             | `fal-ai/flux-pro/kontext/max`, `fal-ai/flux-pro/v1.1-ultra`, `fal-ai/qwen-image`, `fal-ai/recraft/v3/text-to-image` |
-| `deepinfra`       | `black-forest-labs/FLUX.1-Kontext-pro`, `black-forest-labs/FLUX-1.1-pro`, `stabilityai/sd3.5`                       |
-| `replicate`       | `black-forest-labs/flux-2-pro`, `black-forest-labs/flux-fill-pro`, `recraft-ai/recraft-v3`                          |
-| `fireworks`       | `accounts/fireworks/models/flux-kontext-max`, `accounts/fireworks/models/flux-1-dev-fp8`                            |
-| `luma`            | `photon-1`, `photon-flash-1`                                                                                        |
-| `togetherai`      | `black-forest-labs/FLUX.1-kontext-max`, `black-forest-labs/FLUX.1.1-pro`                                            |
-| `blackForestLabs` | `flux-kontext-max`, `flux-pro-1.1-ultra`, `flux-pro-1.0-fill`                                                       |
-
-Parameters:
-
-- `prompt` — required.
-- `images` — array of image URLs or data URLs. Turns the call into an edit or reference-image call. Workspace file URLs (`state.<step>.value.images[0].url`, `filedocument.url`) work directly.
-- `mask` — mask image URL for inpainting. Honoured by OpenAI, Google, Fal, DeepInfra, Replicate, Together.ai, and Black Forest Labs; xAI, Fireworks, and Luma ignore it and report a warning.
-- `n` — number of images (default 1).
-- `size` (`"1024x1024"`) or `aspectRatio` (`"16:9"`) — use one; support varies per model.
-- `seed` — for reproducible output where the provider supports it.
-- `outputFilename` — stored file name; with `n > 1` the files get `-1`, `-2`, ... suffixes. Defaults to a UUID.
-- `providerOptions` — provider-specific options keyed by provider id, for example `{ openai: { quality: "high" } }`.
-
-Result at `state.<stepName>`:
-
-```ts
-{ type: "imageResult", value: { images: [{ url, key, mimeType }], warnings: string[] } }
-// or
-{ type: "error", error: string }
-```
-
-Generated files are uploaded to the workspace bucket and registered as `filedocument` records. Guard downstream steps with `continueIf: "state.<stepName>.type === 'imageResult'"`.
-
-Editing example — apply a change to an existing image:
-
-```ts
-flowBuilder.step.genericAI("recolor", {
-  params: {
-    operation: "generateImage",
-    apiKey: flowBuilder.secret("<secret-record-id>"),
-    model: { provider: "blackForestLabs", model: "flux-kontext-max" },
-    prompt: "Make the background a soft gradient blue, keep the product unchanged",
-    images: flowBuilder.js("[state.onProductCreated.imageUrl]"),
-  },
-}),
-```
 
 ## Run logs
 
