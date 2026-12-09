@@ -31,6 +31,10 @@ const record = await createRecord({ fields: { title: input } });
 
 For an imperative read outside React, use `getType`, `listTypes`, `listTypesByParent`, `queryTypes`, or `searchTypes`. Imperative lists return `{ items, nextToken }`; this differs from the list hooks' `data` shape. Consult the project's typings for optional parameters.
 
+## Cloud functions
+
+`callFunction<T>(name, input?, { warmup? }?)` calls a cloud function that declares `callable` and resolves with what it returns; it rejects when the function refuses the call or fails. Call it with `{ warmup: true }` when the page loads so the first real call skips the cold start. Loaded data refreshes after each call. Declaring and writing the function is covered in `turbofy-flows`.
+
 ## Server updates
 
 Flow and other server writes need a WebSocket subscription when the UI should update immediately:
