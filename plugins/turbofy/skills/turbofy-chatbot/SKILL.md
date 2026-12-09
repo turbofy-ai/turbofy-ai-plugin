@@ -1,6 +1,6 @@
 ---
 name: turbofy-chatbot
-description: "Build a Turbofy chatbot using Thread/Message tables, a reply flow, and a React chat block. Covers streaming replies, conversation ownership, and live updates through the hosted MCP."
+description: "Build a Turbofy chatbot using Thread/Message tables, a reply flow, and a React chat block. Covers streaming replies, conversation ownership for signed-in users and signed-out visitors (guests), and live updates through the hosted MCP."
 ---
 
 # Turbofy Chatbot
@@ -27,6 +27,21 @@ useWsSubscription <─────── Message(role=assistant) <────�
 
 Workspace record changes are published to authorized WebSocket subscribers automatically; this pattern does not need a `notifyWebSocket` step.
 
+## Who can chat
+
+Decide this first; it changes the schema and the page, not the flow.
+
+| Mode | Page | Tables | Ownership |
+|---|---|---|---|
+| Signed-in users | `authenticated` (or `user`/`group`) | default access | the app user's sub |
+| Signed-out visitors too | `public` | `@public_create` on Thread and Message, **no** `@public_read` | a platform guest per browser |
+
+A signed-out visitor of a deployed app automatically gets a **guest identity**: the first write or live-update subscription creates it, and the app keeps it in an httpOnly cookie for 30 days (renewed while used). The block needs no code for this. A guest owns what it creates, can read and update only its own records, and receives WebSocket updates for them, exactly like a signed-in user. When the visitor signs up or logs in, everything the guest owns moves to the account automatically, so the conversation continues.
+
+Never add `@public_read` to chat tables to make a no-login chat work: it makes every conversation readable by everyone. `@public_create` alone keeps each visitor's chat private.
+
+Guest limits: at most 1,000 records per guest (each message counts), new guests are rate-limited per IP, and guest records are not deleted automatically. Guests work on the **deployed** app; the editor preview writes signed-out data as the console, so verify a no-login chat on the deployed app.
+
 ## Schema
 
 Use `workspace_pull`, edit `workspaces/<environment>/<workspaceId>/schema.ts`, and apply with `workspace_push` after a dry run:
@@ -37,7 +52,8 @@ const RoleEnum = builder.enumType("Role", ["user", "assistant"]);
 const ThreadTable = builder.table(
   "Thread",
   { title: builder.fields.string() },
-  {},
+  // Signed-out visitors too: let guests create (and so own) threads
+  { directives: ["@public_create"] },
 );
 
 const MessageTable = builder.table(
@@ -47,13 +63,13 @@ const MessageTable = builder.table(
     role: builder.fields.enum(RoleEnum),
     isComplete: builder.fields.boolean(),
   },
-  { firstParent: ThreadTable },
+  { firstParent: ThreadTable, directives: ["@public_create"] },
 );
 ```
 
-Add both tables and the enum to `builder.build(...)`. The parent creates a `threadId` relationship field. Confirm emitted ids and field names in `schema.ts` or with `table_list`; flows and hooks use table ids, not names.
+Omit `directives: ["@public_create"]` for a signed-in-only chat. Add both tables and the enum to `builder.build(...)`. The parent creates a `threadId` relationship field. Confirm emitted ids and field names in `schema.ts` or with `table_list`; flows and hooks use table ids, not names.
 
-For user-owned threads, make the user table the Thread's parent. The authenticated user's record id matches `user.sub` from `useCurrentUser()`.
+Ownership comes from the record owner (`pbac0sub`), set automatically on create; no user-id field is needed. For a signed-in-only chat you may additionally make the user table the Thread's parent (the user's record id matches `user.sub` from `useCurrentUser()`). Do not do that when guests can chat: a guest has no user record.
 
 ## Streaming reply flow
 
@@ -127,7 +143,7 @@ The trigger condition is mandatory: the flow writes to the table that triggers i
 
 Stream chunks contain the accumulated reply, not deltas. The update step overwrites `content` and marks the final result complete. Store provider keys as workspace secrets and reference their record ids with `flowBuilder.secret(...)`.
 
-The trigger payload includes `pbac0sub` from the user message. Forward it as `dynamicArgs.ownerSub` when creating the assistant draft so the reply belongs to the same end user. This gives the reply the same owner as the incoming message, so the user can read it and receive its updates.
+The trigger payload includes `pbac0sub` from the user message. Forward it as `dynamicArgs.ownerSub` when creating the assistant draft so the reply belongs to the same end user. This gives the reply the same owner as the incoming message, so the user can read it and receive its updates. It works unchanged for guests: their `pbac0sub` is `guest#<id>`, so the reply belongs to that visitor and moves with the conversation when they sign up. Never derive the owner from a field the client sent.
 
 ## Chat block
 
@@ -136,6 +152,7 @@ Pull the app, then edit `block-types/Chat/record.ts` and `index.tsx` through `fs
 The component needs:
 
 - `useCreateType` to lazily create a Thread and add user Messages
+- `useListTypes` on the Thread table to find the visitor's existing threads (the list contains only their own), so a reload continues the conversation
 - `useListTypesByParent` to load the selected Thread's Messages
 - `useWsSubscription` for Message `INSERT`/`UPDATE`, followed by `refetch()` or direct event reconciliation
 - loading, empty, error, sending, and streaming states from `config.copies`
@@ -143,28 +160,32 @@ The component needs:
 
 ```tsx
 const { mutateAsync: createMessage } = useCreateType({ ofType: config.messageTableId });
-const { data, refetch } = useListTypesByParent(
+const messagesQuery = useListTypesByParent(
   config.messageTableId,
   config.threadTableId,
   threadId ?? "",
 );
+// data is null while loading and before a thread exists; a destructuring default (= []) does not catch null
+const messages = messagesQuery.data ?? [];
+// with no thread yet the parent id is empty and the request fails: only show messagesQuery.error once threadId is set
 
 useWsSubscription(
   { ofType: config.messageTableId, operations: ["INSERT", "UPDATE"] },
   (event) => {
     const record = event.record as { threadId?: string };
-    if (threadId && record.threadId === threadId) refetch();
+    if (threadId && record.threadId === threadId) messagesQuery.refetch();
   },
 );
 ```
 
 Sort messages chronologically for display. Show a typing indicator after the user message and while the assistant draft has `isComplete === false`. If animating streamed text, honor reduced-motion preferences and avoid replaying completed messages.
 
-WebSocket delivery requires an authenticated user. Place the chat on a protected page and configure read access so each user can observe only their own Thread/Message records. Signed-out visitors do not receive WebSocket updates; page visibility alone does not determine a visitor’s session.
+WebSocket delivery goes to whoever may read the record: the signed-in owner, or the guest that owns it. For a signed-in-only chat, place it on a protected page. For a no-login chat, use a public page with the `@public_create` tables above; do not gate the block on `useCurrentUser()`, which is `null` for guests. Do not keep thread ids in `localStorage` as the source of truth; list the visitor's threads instead, since ownership, not the id, decides access.
 
 ## Checklist
 
 - Schema declarations retain existing ids and include Thread, Message, and Role in `builder.build(...)`.
+- No-login chat: Thread and Message have `@public_create` and never `@public_read`; the page is `public`.
 - Flow trigger accepts only user messages and references exact table ids.
 - History is limited, fetched newest-first, then reversed for the model.
 - AI credentials use `secret(...)`; no values are committed to source.
@@ -173,6 +194,7 @@ WebSocket delivery requires an authenticated user. Place the chat on a protected
 - The block subscribes to server writes and handles access-controlled WebSocket delivery.
 - `workspace_push`, `flow_push`, and `app_push` are dry-run before apply.
 - After applying app changes, follow [app preview verification](../turbofy-apps/SKILL.md#verify-your-work-in-app-preview): inspect the loaded chat UI and, when test messages are within the authorized scope, verify sending, streaming, and conversation access with an app-user session.
+- No-login chat: verify on the deployed app in two separate browsers (or one normal and one private window; windows of the same browser profile share the guest cookie and are the same visitor) that each visitor sees only their own conversation and receives streamed replies; the editor preview does not act as a guest.
 
 ## See also
 

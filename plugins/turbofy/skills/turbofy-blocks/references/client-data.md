@@ -10,7 +10,7 @@ Import these helpers from `@/api`. Supply table ids from the app schema, not tab
 | Structured query | `useQueryTypes(tableId, { where?, orderBy?, order?, limit?, offset?, dynamicArgs? })` |
 | Text search | `useSearchTypes(tableId, query, fields, { limit?, dynamicArgs? }?)` |
 
-The first three expose `data`, `isLoading`, `isFetching`, `error`, and `refetch()`. List `data` is the accumulated record array, not `{ items }`. Lists also expose `hasNextPage`, `isFetchingNextPage`, and `fetchNextPage()`. `refetch` and `fetchNextPage` return `void`; consume updates from the hook rather than awaiting a result.
+The first three expose `data`, `isLoading`, `isFetching`, `error`, and `refetch()`. List `data` is the accumulated record array, not `{ items }`. Before the first page arrives, and while a required id is empty, `data` is `null`, not `undefined`: write `const items = query.data ?? []`, never `const { data: items = [] } = …`, whose default does not apply to `null` and crashes on spread or `.map`. Lists also expose `hasNextPage`, `isFetchingNextPage`, and `fetchNextPage()`. `refetch` and `fetchNextPage` return `void`; consume updates from the hook rather than awaiting a result.
 
 List options include `limit`, `sortOrder`, and `sortRange` on the table's sort key. They do not accept arbitrary field filters. For filtering across records, use `useQueryTypes` on a table with `@fts_searchable`; filtering one fetched page only filters that page.
 
@@ -42,7 +42,9 @@ useWsSubscription(
 );
 ```
 
-Events expose `operation` and `record`. Delivery requires an authenticated user with read access to the record. Reconcile the event into state or refetch the relevant list. The subscription alone does not rerender your component.
+Events expose `operation` and `record`. Delivery goes to any visitor with read access to the record: a signed-in user, or, on a deployed app, a signed-out visitor's guest identity for records it owns (see "Signed-out visitors (guests)" in `turbofy-platform`). Reconcile the event into state or refetch the relevant list. The subscription alone does not rerender your component.
+
+Signed-out writes on a deployed app run as the visitor's guest: records created on `@public_create` tables belong to that guest, and list/get return only what the guest may read. No extra code is needed; `useCurrentUser()` stays `null` for guests.
 
 ## Links, translations, and files
 
