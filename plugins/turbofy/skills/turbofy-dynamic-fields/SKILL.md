@@ -19,7 +19,8 @@ Use config for stable layout settings and links. Use dynamic data for public rou
 
 - `$$self` is the record that owns the field, as a snapshot. Another dynamic field on it is still its original source, not its computed result.
   - In a block type's `defaultConfig` and `defaultDynamicData`, `$$self` is the **block type** (`id`, `name`, `appId`, `defaultConfig`, `defaultDynamicData`). It has no page.
-  - In a placed block's `config` and `dynamicData`, `$$self` is the **block** (`id`, `pageId`, `buildingBlockTypeId`, …).
+  - In a placed block's `config` and `dynamicData`, `$$self` is the **block**. The published app loads only some of its fields: `dynamicData` sees `id` and `buildingBlockTypeId`, `config` sees `id`, `position` and `buildingBlockTypeId`. The app preview and `data_get` load the whole block, so code that reads another field, such as `$$self.pageId`, works there and fails live. Look the field up with `$$std.getRecord("cmsbuildingblock", $$self.id, { dynamicArgs: { fields: ["pageId"], skipDynamicResolver: true } })`.
+  - To reproduce the published app with `data_get`, pass the same `fields` in `dynamicArgs`, e.g. `fields: ["id", "buildingBlockTypeId", "dynamicData"]`.
   - Code that needs the page id belongs on the block, or the block passes it to the type default; see the [language switcher recipe](../turbofy-blocks/references/navigation.md#language-switcher--the-current-page-in-another-language).
 - `$$args` contains request arguments such as `lang`, `params`, `slug`, and `searchParams`. It carries no page id.
 - `$$std` provides record, translation, and link helpers. Calls are synchronous.

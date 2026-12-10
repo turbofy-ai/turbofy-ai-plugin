@@ -124,9 +124,19 @@ On every `appBuilder.block({ type: <switcher>, ... })` in the page modules, as `
 
 ```js
 $$std.getRecord("cmsbuildingblocktype", $$self.buildingBlockTypeId, {
-  dynamicArgs: { ...$$args, fields: ["defaultDynamicData"], pageId: $$self.pageId },
+  dynamicArgs: {
+    ...$$args,
+    fields: ["defaultDynamicData"],
+    pageId:
+      $$self.pageId ??
+      $$std.getRecord("cmsbuildingblock", $$self.id, {
+        dynamicArgs: { fields: ["pageId"], skipDynamicResolver: true },
+      })?.pageId,
+  },
 })?.defaultDynamicData ?? null
 ```
+
+Keep the `pageId` lookup. The published app resolves a block's `dynamicData` with only `id`, `buildingBlockTypeId` and `dynamicData` loaded, so `$$self.pageId` is empty there, while the app preview and `data_get` load the whole block. Without the lookup the switcher works in the preview and returns `null` on the live site.
 
 In React, render each language with `Link` and the resolved URL. `dynamicData` is `undefined` while it loads, so do not render a guessed URL in the meantime:
 
