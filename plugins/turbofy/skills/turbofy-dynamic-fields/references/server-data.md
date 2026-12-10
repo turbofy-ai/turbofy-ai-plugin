@@ -126,17 +126,25 @@ Resolves localized page URLs.
 
 - `entries`: `Array<string | { pageId, path?, dynamicArgs? }>`
 - Resolves in `$$args.lang`, unless an entry sets its own `dynamicArgs: { lang }`
-- `path`: a path of the page without the locale prefix, such as the current
-  `"/" + $$args.slug.join("/")`. The platform reads the route parameters
-  from it and returns the entity's slug in the target language. Without
-  `path`, a dynamic page resolves to its pattern (`/en/products/[Product]`).
+- `path`: a path of the page without the locale prefix. Static segments
+  are replaced by the page's slug in the target language. Each dynamic
+  segment is read as a **record id** (`value.split("_")[0]`) and replaced by
+  that record's slug in the target language; when no slug mapping is found,
+  the value is kept as it is. A slug is not translated, so pass ids.
+  Without `path`, a dynamic page resolves to its pattern
+  (`/en/products/[Product]`).
+- `params` (on the entry): `{ Param: recordId }` instead of `path`;
+  every placeholder in the page pattern must be given.
 - Returns `Array<string | null>`
 
 ```js
-const path = "/" + ($$args.slug || []).join("/");
-const [de] = $$std.batchLink([{ pageId, path, dynamicArgs: { lang: "de" } }]);
-// "/en/contact" → "/de/kontakt"; "/en/products/nr4018" → "/de/produkte/nr4018"
+const [de] = $$std.batchLink([{ pageId, path: "/categories/2yJaiDx…", dynamicArgs: { lang: "de" } }]);
+// → "/de/categories/keramikkondensatoren"
 ```
+
+To link the current page in another language, convert the current slugs
+to ids first; see the
+[language switcher recipe](../../turbofy-blocks/references/navigation.md#language-switcher--the-current-page-in-another-language).
 
 Use system page ofType `"cmspage"` in surrounding CMS config; pass real page record ids as `pageId`.
 

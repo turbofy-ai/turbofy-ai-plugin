@@ -99,11 +99,13 @@ Define the `search` copy in every block locale. Shallow query navigation keeps t
 
 Pages can have a different slug per language (`/en/contact` and `/de/kontakt`, `/en/products/<slug>` and `/de/produkte/<slug>`). A language switcher must link to the **same page** in the other language. Never build that URL by swapping the locale segment (`/en/contact` → `/de/contact` is a 404). Never store slug patterns in config to rebuild it.
 
-The client helpers cannot do it. `useLinks` always resolves in the **active** language and takes no language option, and `Link` and `navigate` only accept a resolved URL. Resolve the links on the server with `$$std.batchLink`. Each entry takes its own `dynamicArgs.lang`. Pass the current path as `path` so the platform keeps the route parameters and localizes the entity slug:
+The client helpers cannot do it. `useLinks` always resolves in the **active** language and takes no language option, and `Link` and `navigate` only accept a resolved URL. Resolve the links on the server with `$$std.batchLink`. Each entry takes its own `dynamicArgs.lang`:
 
 ```js
 $$std.batchLink([{ pageId, path: "/contact", dynamicArgs: { lang: "de" } }]); // ["/de/kontakt"]
 ```
+
+On a dynamic page, `batchLink` maps a record **id** to the target language's slug. It does not translate a slug: a slug in `path` comes back unchanged, so `/de/categories/keramikkondensatoren` would link to the 404 `/en/categories/keramikkondensatoren`. Collections whose slug pattern uses a localized field (such as `{name}`) have a different slug per language. So turn each dynamic segment of the current path back into its record id first, through the app's `slugmapping` records, as the page's own resolver does.
 
 A block **type**'s `defaultDynamicData` has no page: there `$$self` is the block-type record, and `$$args` carries no page id. So put the logic in the type and let each placed block pass its `pageId`.
 
@@ -112,13 +114,43 @@ In the switcher's `block-types/<Name>/record.ts`, as `defaultDynamicData` (list 
 ```js
 const pageId = $$args.pageId;
 if (!pageId) return { localeHrefs: null };
-const path = "/" + ($$args.slug || []).join("/");
+const lang = $$args.lang;
+const slug = $$args.slug || [];
+// Current-language slugs of dynamic segments -> record ids.
+const page = $$std.getRecord("cmspage", pageId, {
+  dynamicArgs: { fields: ["slugConfig", "appId"], skipDynamicResolver: true },
+});
+const slugConfig = (page && page.slugConfig) || {};
+const pattern = String((slugConfig[lang] || slugConfig.en || {}).slug || "")
+  .split("/")
+  .filter(Boolean);
+const collections = slugConfig.paramsCollectionMap || {};
+const appId = page && page.appId;
+const segments = slug.map((segment, index) => {
+  const match = /^\[(.+)\]$/.exec(pattern[index] || "");
+  const mapping = match ? collections[match[1]] : null;
+  const ofType = typeof mapping === "string" ? mapping : mapping && mapping.ofType;
+  if (!ofType || !appId) return segment;
+  const mappingRecord = $$std.getRecord(
+    "slugmapping",
+    appId + "#" + String(ofType).toLowerCase() + "#" + lang + "#" + segment,
+  );
+  const parts = typeof (mappingRecord && mappingRecord.key) === "string"
+    ? mappingRecord.key.split("#")
+    : [];
+  return parts.length >= 4 ? parts[3] : segment;
+});
+const path = "/" + segments.join("/");
 const localeHrefs = {};
-for (const lang of ["en", "de"]) {
-  localeHrefs[lang] = $$std.batchLink([{ pageId, path, dynamicArgs: { lang } }])[0] || null;
+for (const target of ["en", "de"]) {
+  localeHrefs[target] = $$std.batchLink([
+    { pageId, path, dynamicArgs: { lang: target } },
+  ])[0] || null;
 }
 ({ localeHrefs });
 ```
+
+Test the switcher on a page whose record slug differs per language, from both languages, not only on static pages or on records whose slug is the same everywhere.
 
 On every `appBuilder.block({ type: <switcher>, ... })` in the page modules, as `dynamicData`:
 
