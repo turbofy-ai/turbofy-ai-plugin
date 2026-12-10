@@ -94,3 +94,63 @@ export const BuildingBlock = ({ config }: IBuildingBlockProps<IConfig>) => {
 ```
 
 Define the `search` copy in every block locale. Shallow query navigation keeps the current page and updates the hook; it does not rerun server dynamic data. Drive client filtering or data hooks from the returned values. Use normal `Link` or `navigate` for a different page or dynamic entity, and resolve localized destinations with `useLinks` or server `$$std.batchLink`.
+
+## Language switcher — the current page in another language
+
+Pages can have a different slug per language (`/en/contact` and `/de/kontakt`, `/en/products/<slug>` and `/de/produkte/<slug>`). A language switcher must link to the **same page** in the other language. Never build that URL by swapping the locale segment (`/en/contact` → `/de/contact` is a 404). Never store slug patterns in config to rebuild it.
+
+The client helpers cannot do it. `useLinks` always resolves in the **active** language and takes no language option, and `Link` and `navigate` only accept a resolved URL. Resolve the links on the server with `$$std.batchLink`. Each entry takes its own `dynamicArgs.lang`. Pass the current path as `path` so the platform keeps the route parameters and localizes the entity slug:
+
+```js
+$$std.batchLink([{ pageId, path: "/contact", dynamicArgs: { lang: "de" } }]); // ["/de/kontakt"]
+```
+
+A block **type**'s `defaultDynamicData` has no page: there `$$self` is the block-type record, and `$$args` carries no page id. So put the logic in the type and let each placed block pass its `pageId`.
+
+In the switcher's `block-types/<Name>/record.ts`, as `defaultDynamicData` (list the app's locales from `buildApp({ i18n })`):
+
+```js
+const pageId = $$args.pageId;
+if (!pageId) return { localeHrefs: null };
+const path = "/" + ($$args.slug || []).join("/");
+const localeHrefs = {};
+for (const lang of ["en", "de"]) {
+  localeHrefs[lang] = $$std.batchLink([{ pageId, path, dynamicArgs: { lang } }])[0] || null;
+}
+({ localeHrefs });
+```
+
+On every `appBuilder.block({ type: <switcher>, ... })` in the page modules, as `dynamicData`:
+
+```js
+$$std.getRecord("cmsbuildingblocktype", $$self.buildingBlockTypeId, {
+  dynamicArgs: { ...$$args, fields: ["defaultDynamicData"], pageId: $$self.pageId },
+})?.defaultDynamicData ?? null
+```
+
+In React, render each language with `Link` and the resolved URL. `dynamicData` is `undefined` while it loads, so do not render a guessed URL in the meantime:
+
+```tsx
+import type { IBuildingBlockProps } from "@/lib/types";
+import { Link } from "@/navigation";
+
+type ILocaleHrefs = Record<string, string | null> | null;
+
+export const BuildingBlock = ({ locale, dynamicData }: IBuildingBlockProps) => {
+  const localeHrefs = (dynamicData as { localeHrefs?: ILocaleHrefs } | undefined)?.localeHrefs;
+  if (!localeHrefs) return null;
+  return (
+    <nav>
+      {Object.entries(localeHrefs).map(([lang, href]) =>
+        href ? (
+          <Link key={lang} to={href} aria-current={lang === locale ? "page" : undefined}>
+            {lang.toUpperCase()}
+          </Link>
+        ) : null,
+      )}
+    </nav>
+  );
+};
+```
+
+Show language names from the block's copies if they are written out as words. Check the switcher in the app preview on a page with localized slugs and on a dynamic page: each link must open that page in the other language, not a 404.

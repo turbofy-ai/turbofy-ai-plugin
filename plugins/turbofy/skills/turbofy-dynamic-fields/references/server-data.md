@@ -125,8 +125,18 @@ const title = $$std.translate("home-page", "title");
 Resolves localized page URLs.
 
 - `entries`: `Array<string | { pageId, path?, dynamicArgs? }>`
-- Requires `$$args.lang`
+- Resolves in `$$args.lang`, unless an entry sets its own `dynamicArgs: { lang }`
+- `path`: a path of the page without the locale prefix, such as the current
+  `"/" + $$args.slug.join("/")`. The platform reads the route parameters
+  from it and returns the entity's slug in the target language. Without
+  `path`, a dynamic page resolves to its pattern (`/en/products/[Product]`).
 - Returns `Array<string | null>`
+
+```js
+const path = "/" + ($$args.slug || []).join("/");
+const [de] = $$std.batchLink([{ pageId, path, dynamicArgs: { lang: "de" } }]);
+// "/en/contact" → "/de/kontakt"; "/en/products/nr4018" → "/de/produkte/nr4018"
+```
 
 Use system page ofType `"cmspage"` in surrounding CMS config; pass real page record ids as `pageId`.
 

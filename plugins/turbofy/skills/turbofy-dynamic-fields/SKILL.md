@@ -17,11 +17,21 @@ Use config for stable layout settings and links. Use dynamic data for public rou
 
 ## Evaluation contract
 
-- `$$self` is the current record snapshot. Another dynamic field on it is still its original source, not its computed result.
-- `$$args` contains request arguments such as `lang`, `params`, `slug`, and `searchParams`.
+- `$$self` is the record that owns the field, as a snapshot. Another dynamic field on it is still its original source, not its computed result.
+  - In a block type's `defaultConfig` and `defaultDynamicData`, `$$self` is the **block type** (`id`, `name`, `appId`, `defaultConfig`, `defaultDynamicData`). It has no page.
+  - In a placed block's `config` and `dynamicData`, `$$self` is the **block** (`id`, `pageId`, `buildingBlockTypeId`, …).
+  - Code that needs the page id belongs on the block, or the block passes it to the type default; see the [language switcher recipe](../turbofy-blocks/references/navigation.md#language-switcher--the-current-page-in-another-language).
+- `$$args` contains request arguments such as `lang`, `params`, `slug`, and `searchParams`. It carries no page id.
 - `$$std` provides record, translation, and link helpers. Calls are synchronous.
+- Do not wrap `$$std` calls in `try`/`catch`. On a first pass the resolver throws a "Data access cache miss" signal to prefetch the data. Catching it makes the call fail for good. Check returned values for `null` instead.
 - Return the last expression or use `return`. Return plain objects, arrays, scalars, or `null`; no functions, Dates, or browser objects.
 - Syntax or runtime errors can appear as `null` data. Handle absent arguments explicitly.
+
+## Writing `$$` from code
+
+The names are `$$self`, `$$args` and `$$std`, with two dollar signs. `$self` is an undefined name, and the field then quietly evaluates to `null`.
+
+When a script generates or rewrites dynamic-field code, never pass the code as the replacement **string** of JavaScript `replace`/`replaceAll`: `$$` in a replacement string means one `$`. Pass a function (`text.replace(old, () => code)`), use `split(old).join(code)`, or serialize with `JSON.stringify(code)`. The same applies to `sed` and `perl` replacements, where `$` has its own meaning. After any scripted edit, search the changed files for a single `$` before `self`, `args` or `std`.
 
 Read [server data helper signatures](references/server-data.md) for fetching, filtering, pagination, translations, links, and reserved arguments. Use actual table ids from `schema.ts` or `table_list`.
 
