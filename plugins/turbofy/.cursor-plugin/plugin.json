@@ -2,13 +2,13 @@
   "name": "turbofy",
   "displayName": "Turbofy",
   "description": "Build Turbofy apps, data models, and automations from a conversation, using the hosted MCP and workspace skills.",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "author": {
     "name": "Turbofy",
     "email": "hello@turbofy.com",
     "url": "https://turbofy.com"
   },
-  "logo": "../.claude-plugin/icon.png",
+  "logo": "../../../assets/turbofy-ai-icon.png",
   "homepage": "https://turbofy.com",
   "repository": "https://github.com/turbofy-ai/turbofy-ai-plugin",
   "license": "MIT",
