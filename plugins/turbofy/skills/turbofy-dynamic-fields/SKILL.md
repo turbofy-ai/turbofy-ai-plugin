@@ -17,11 +17,37 @@ Use config for stable layout settings and links. Use dynamic data for public rou
 
 ## Evaluation contract
 
-- `$$self` is the current record snapshot. Another dynamic field on it is still its original source, not its computed result.
-- `$$args` contains request arguments such as `lang`, `params`, `slug`, and `searchParams`.
-- `$$std` provides record, translation, and link helpers. Calls are synchronous.
+- `$$self` is the record that owns the field, as a snapshot. Another dynamic field on it is still its original source, not its computed result.
+  - In a block type's `defaultConfig` and `defaultDynamicData`, `$$self` is the **block type** (`id`, `name`, `appId`, `defaultConfig`, `defaultDynamicData`). It has no page.
+  - In a placed block's `config` and `dynamicData`, `$$self` is the **block**. The published app loads only some of its fields: `dynamicData` sees `id` and `buildingBlockTypeId`, `config` sees `id`, `position` and `buildingBlockTypeId`. The app preview and `data_get` load the whole block, so code that reads another field, such as `$$self.pageId`, works there and fails live. Look the field up with `$$std.getRecord("cmsbuildingblock", $$self.id, { dynamicArgs: { fields: ["pageId"], skipDynamicResolver: true } })`.
+  - To reproduce the published app with `data_get`, pass the same `fields` in `dynamicArgs`, e.g. `fields: ["id", "buildingBlockTypeId", "dynamicData"]`.
+  - Code that needs the page id belongs on the block, or the block passes it to the type default; see the [language switcher recipe](../turbofy-blocks/references/navigation.md#language-switcher--the-current-page-in-another-language).
+- `$$args` contains request arguments such as `lang`, `params`, `slug`, and `searchParams`. It carries no page id.
+- `$$std` provides record, translation, and link helpers. Calls are synchronous and return their result directly.
+- Never write `await` in a field, not even before a `$$std` call. Fields run as plain synchronous functions. A top-level `await` makes the runtime reject the whole request, so every field resolved with it fails, other blocks on the page included. `app_push` refuses it.
+- `import` statements (e.g. from `@graphapi/data-access-sdk`) must be at the top level of the field, never inside a function. In `config` and `defaultConfig` the platform moves them above the wrapper it adds for `copies` and restores them where they were written on pull. Prefer `$$std`.
+- Do not wrap `$$std` calls in `try`/`catch`. On a first pass the resolver throws a "Data access cache miss" signal to prefetch the data. Catching it makes the call fail for good. Check returned values for `null` instead.
 - Return the last expression or use `return`. Return plain objects, arrays, scalars, or `null`; no functions, Dates, or browser objects.
-- Syntax or runtime errors can appear as `null` data. Handle absent arguments explicitly.
+- `config` and `defaultConfig` are stored wrapped in `/* @graphapi-io/wrap:… */` comments that add `copies`. `data_get` shows that stored form; a pull shows the code as written. Edit the code in `record.ts` or the page module, never the stored value. Code pushed before the platform kept a trailing `return` may come back without it after a pull; both forms behave the same.
+- `app_push` refuses a field that does not parse. Runtime errors still appear as `null` data; handle absent arguments explicitly.
+
+## Writing `$$` from code
+
+The names are `$$self`, `$$args` and `$$std`, with two dollar signs. `$self` is an undefined name, and the field then quietly evaluates to `null`.
+
+When a script generates or rewrites dynamic-field code, never pass the code as the replacement **string** of JavaScript `replace`/`replaceAll`: `$$` in a replacement string means one `$`. Pass a function (`text.replace(old, () => code)`), use `split(old).join(code)`, or serialize with `JSON.stringify(code)`. The same applies to `sed` and `perl` replacements, where `$` has its own meaning. After any scripted edit, search the changed files for a single `$` before `self`, `args` or `std`.
+
+## Push check
+
+`app_push` checks every dynamic field (`defaultConfig`, `defaultDynamicData`, `config`, `dynamicData`, page `localizedConfig`) before it changes anything, dry runs included. It stops with `dynamicFields.ok: false` and one line per field:
+
+```text
+block type "Navigation" defaultDynamicData: $self at 3:12, 7:5 (write $$self)
+page "Home" (<pageId>) block <blockId> (Hero) config: does not parse (Unexpected token at 2:9)
+page "Home" (<pageId>) block <blockId> (Hero) dynamicData: await at 1:11 (not supported: …)
+```
+
+`line:column` refers to the code as written in `record.ts` or the page module, not to the stored value. A local variable or parameter named `$self` is not reported. "only once wrapped by the copies guard" means the code parses on its own but not inside the wrapper's function, e.g. `export`. Fix each listed field and push again.
 
 Read [server data helper signatures](references/server-data.md) for fetching, filtering, pagination, translations, links, and reserved arguments. Use actual table ids from `schema.ts` or `table_list`.
 

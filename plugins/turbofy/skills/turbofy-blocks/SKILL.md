@@ -159,6 +159,12 @@ For private dynamic pages, resolve IDs with `useParams()` before mounting the re
   NEVER to `<a href={...}>`.
 - Resolve localized links with client `useLinks` or server
   `$$std.batchLink`; do not concatenate locale paths.
+- A language switcher links the current page in another language.
+  Slugs differ per language, so swapping the locale segment leads to
+  a 404. `useLinks` cannot do it, because it only resolves in the
+  active language. Follow the
+  [language switcher recipe](references/navigation.md#language-switcher--the-current-page-in-another-language),
+  which resolves the links on the server with `$$std.batchLink`.
 - Import `Link`, `navigate`, `useParams`, and `useSearchParams` from `@/navigation`. The hooks work in preview and published apps; see [navigation hooks](references/navigation.md).
 - Query-only navigation such as
   `navigate("?q=shoes", { shallow: true, replace: true })`
