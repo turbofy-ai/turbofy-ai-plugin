@@ -28,6 +28,7 @@ Use config for stable layout settings and links. Use dynamic data for public rou
 - `import` statements (e.g. from `@graphapi/data-access-sdk`) must be at the top level of the field, never inside a function. In `config` and `defaultConfig` the platform moves them above the wrapper it adds for `copies`; after a pull they appear at the top of the code. Prefer `$$std`.
 - Do not wrap `$$std` calls in `try`/`catch`. On a first pass the resolver throws a "Data access cache miss" signal to prefetch the data. Catching it makes the call fail for good. Check returned values for `null` instead.
 - Return the last expression or use `return`. Return plain objects, arrays, scalars, or `null`; no functions, Dates, or browser objects.
+- `config` and `defaultConfig` are stored wrapped in `/* @graphapi-io/wrap:… */` comments that add `copies`. `data_get` shows that stored form; a pull shows the code as written. Edit the code in `record.ts` or the page module, never the stored value. Code pushed before the platform kept a trailing `return` may come back without it after a pull; both forms behave the same.
 - `app_push` refuses a field that does not parse. Runtime errors still appear as `null` data; handle absent arguments explicitly.
 
 ## Writing `$$` from code
