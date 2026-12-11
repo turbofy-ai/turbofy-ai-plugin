@@ -1,6 +1,6 @@
 # Server data helpers
 
-Use these helpers in dynamic-field JavaScript. Calls are synchronous; do not add `await`. Return plain serializable values.
+Use these helpers in dynamic-field JavaScript. Calls are synchronous and return their result directly. Never add `await`: a top-level `await` makes the runtime reject the whole request, and `app_push` refuses it. Return plain serializable values.
 
 
 ### Record/args helpers
