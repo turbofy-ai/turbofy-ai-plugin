@@ -1,5 +1,7 @@
 # Turbofy Plugin Marketplace
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-turbofy-ai-turbofy-ai-plugin-3201cb52/badge.svg)](https://www.tensorblock.co/mcp/servers/github-turbofy-ai-turbofy-ai-plugin-3201cb52)
+
 This repository is a **plugin marketplace** for AI coding assistants — **Claude Code**, **Codex**, **Cursor**, or **OpenCode**. It ships the **Turbofy** plugin: a hosted MCP with typed schema, app, flow, and block workflows in a persistent remote session tree, edited with `fs_*` tools.
 
 ---
