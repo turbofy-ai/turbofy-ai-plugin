@@ -40,6 +40,8 @@ A signed-out visitor of a deployed app automatically gets a **guest identity**: 
 
 Never add `@public_read` to chat tables to make a no-login chat work: it makes every conversation readable by everyone. `@public_create` alone keeps each visitor's chat private.
 
+In a private app, every workspace member can read all threads of these tables. Do not use `@confidential` to change that: the reply flow could not read or write the messages. Tell the user about this when conversations should stay personal. For chat between people, use the Turbofy Inbox instead of building one.
+
 Guest limits: at most 1,000 records per guest (each message counts), new guests are rate-limited per IP, and guest records are not deleted automatically. Guests work on the **deployed** app; the editor preview writes signed-out data as the console, so verify a no-login chat on the deployed app.
 
 ## Schema

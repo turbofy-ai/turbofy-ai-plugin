@@ -50,6 +50,55 @@ Events expose `operation` and `record`. Delivery goes to any visitor with read a
 
 Signed-out writes on a deployed app run as the visitor's guest: records created on `@public_create` tables belong to that guest, and list/get return only what the guest may read. No extra code is needed; `useCurrentUser()` stays `null` for guests.
 
+## Private apps: people, sharing, and messages
+
+These helpers work in private apps, where people use their Turbofy account. In public apps, listing members and sending messages fail. They need a current `@turbofy-ai/app-runtime`; if the types are missing, update that dependency in the app directory.
+
+### Workspace members
+
+`useWorkspaceMembers()` → `{ members, isLoading, error }`. Each member has `userId`, `name`, `email`, `picture?`, and `presence` (`"active"`, `"away"`, or `"offline"`), which stays up to date. `listWorkspaceMembers()` reads them once. Store the `userId` in records, for example as the assignee; it equals `sub` of `useCurrentUser()`. Do not create a table that copies the members.
+
+### Sharing a record
+
+Use this with `@confidential` tables, where a record is otherwise visible only to its owner. In ordinary tables everyone already has access.
+
+```tsx
+import { getRecordShares, shareRecord, unshareRecord } from "@/api";
+
+await shareRecord(config.tableId, noteId, { with: member.userId, access: "editor" });
+await shareRecord(config.tableId, noteId, { with: "members", access: "viewer" });
+const shares = await getRecordShares(config.tableId, noteId);
+await unshareRecord(config.tableId, noteId, member.userId);
+```
+
+- Access: `viewer` reads, `editor` also updates, `full` also deletes and shares. Sharing again replaces the person's access.
+- `"members"` stands for everyone in the workspace.
+- Only the owner and people with `full` access can share or read the shares. Everyone can remove themselves.
+- Records of a table with `@parent_access` follow their parent; share the parent instead.
+
+### Sending a chat message
+
+`sendMessage` writes to people or a channel. The message arrives in their Turbofy Inbox in the current user's name, marked "via" and the app's name.
+
+```tsx
+import { sendMessage } from "@/api";
+
+const assignTask = async (task: ITask, assigneeId: string) => {
+  await updateTask({ id: task.id, fields: { assigneeId } });
+  await sendMessage({
+    people: assigneeId,
+    text: `<@${assigneeId}> ${config.copies.assigned}: ${task.title}`,
+  });
+};
+```
+
+- Pass either `people` (a user id or email, or several, who then share one conversation) or `channel` (name or id of a channel the current user can open). It resolves with `{ messageId }`.
+- `text` is plain text of up to 4,000 characters. `<@userId>` mentions a member.
+- Call it from an event handler for something the user did, after the write it reports has succeeded. NEVER call it while rendering, in an effect, or in a subscription callback: it would send again on every load and for every person who has the app open.
+- Make it clear in the UI that a message goes out, and skip it when people would message only themselves, such as assigning a task to oneself.
+- An app can send 20 messages per minute. Catch errors, and don't undo the user's change because a message failed.
+- Messages sent while you test in the preview are real. Don't trigger them without the user's consent.
+
 ## Links, translations, and files
 
 - `useLinks([{ pageId, path }])` resolves localized page links; read its `result` array in input order.
