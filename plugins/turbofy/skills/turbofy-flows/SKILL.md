@@ -221,6 +221,8 @@ export const flow = flowBuilder.buildFlow({
 
 - Trigger keys and step names become keys in `state`.
 - Table triggers use table ids and operation `INSERT`, `MODIFY`, or `REMOVE`.
+- Flows can't read or write `@confidential` tables. A trigger on one still fires, but the record carries only its `id`. If a flow needs the data, keep it in an ordinary table, or let a private app call a `callable` cloud function: it reaches the confidential records its caller can read.
+- Flows can't send chat messages. A private app can, with `sendMessage` (see `turbofy-blocks`).
 - Conditions are JavaScript strings. Trigger conditions see trigger data; step expressions see the accumulated output map.
 - `next: null` ends early. Avoid `detachedSteps` in new flows.
 

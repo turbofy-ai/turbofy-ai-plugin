@@ -1,6 +1,6 @@
 ---
 name: turbofy-blocks
-description: "Build or style Turbofy React blocks, shared utilities and state, client data interactions, or custom authentication and social-login UI. Uses hosted app sources and block validation. For page placement use turbofy-apps; for server data logic use turbofy-dynamic-fields."
+description: "Build or style Turbofy React blocks, shared utilities and state, client data interactions, record sharing and chat messages in private apps, or custom authentication and social-login UI. Uses hosted app sources and block validation. For page placement use turbofy-apps; for server data logic use turbofy-dynamic-fields."
 ---
 
 # Turbofy Blocks
@@ -134,6 +134,7 @@ Import client data helpers from `@/api`. Use table ids from `schema.ts`/`table_l
 | `useLinks`, `useTranslations`, `useFileDocuments`      | Client-side resolution after a fetch                           |
 | `useUploadFile`                                        | Browser uploads                                                |
 | `useWsSubscription`                                    | Server-side record changes delivered to authenticated clients  |
+| `useWorkspaceMembers`, `shareRecord`, `sendMessage`    | People, record sharing, and chat messages; private apps only   |
 
 For private dynamic pages, resolve IDs with `useParams()` before mounting the record-fetching component. For SPA dashboards, prefer client hooks and use config only for copies/links. For public SSR sites, use `dynamicData` for the first render and hooks for subsequent filtering, pagination, or mutation.
 
@@ -174,7 +175,7 @@ For private dynamic pages, resolve IDs with `useParams()` before mounting the re
 
 ## Authentication
 
-Use `@/lib/auth` for app sessions, including `useCurrentUser`, password forms, recovery, and `signInWithSocialProvider`. Read [auth helper usage](references/auth.md) for signatures, result handling, and preview/published callbacks. Configure access and provider prerequisites with `turbofy-apps`.
+In a private app, `useCurrentUser()` from `@/lib/auth` returns the workspace member who has it open; build no login there. For public apps, use `@/lib/auth` for app sessions, including `useCurrentUser`, password forms, recovery, and `signInWithSocialProvider`. Read [auth helper usage](references/auth.md) for signatures, result handling, and preview/published callbacks. Configure access and provider prerequisites with `turbofy-apps`.
 
 ## UI components — mandatory
 

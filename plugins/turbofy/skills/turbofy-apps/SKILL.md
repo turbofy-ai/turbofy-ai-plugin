@@ -1,6 +1,6 @@
 ---
 name: turbofy-apps
-description: "Create or edit Turbofy apps, pages, block placement, localization, routes, shared modules, and authentication settings through the hosted MCP. For React code and auth forms use turbofy-blocks; for schema-only work use turbofy-platform."
+description: "Create or edit Turbofy apps (private team tools and public websites), pages, block placement, localization, routes, shared modules, and authentication settings through the hosted MCP. For React code and auth forms use turbofy-blocks; for schema-only work use turbofy-platform."
 ---
 
 # Turbofy Apps
@@ -9,7 +9,7 @@ Apps are edited as typed source files in the hosted MCP session tree. Structural
 
 ## Workflow
 
-For a new app, call `app_init` with `orgId`, `workspaceId`, and a name. It creates the app, a Home page, and the session project.
+For a new app, decide first whether it is [private or public](#private-or-public-app), then call `app_init` with `orgId`, `workspaceId`, and a name. It creates the app, a Home page, and the session project. New apps are private unless you pass `privateApp: false`.
 
 For an existing app:
 
@@ -33,6 +33,23 @@ After applying app changes, verify them yourself in the browser before reporting
 4. Fix issues you find, apply the fixes, and repeat the affected checks. In your final response, state what you actually verified and any remaining limitation. If preview or browser tools are unavailable, report that verification is incomplete.
 
 Preview works for private apps without making them public or signing into the Turbofy console. App-user authentication is separate; the preview ticket does not bypass protected-page access. Keep ticket URLs out of committed files and durable documentation.
+
+## Private or public app
+
+| | Private app (`privateApp: true`) | Public app (`privateApp: false`) |
+|---|---|---|
+| For | Tools the workspace's own people use: CRM, task board, approvals | Websites, shops, and portals that outside visitors open |
+| Opened by | Workspace members with their Turbofy account | Anyone with the URL, or signed-in app users |
+| Login | None to build. `useCurrentUser()` returns the workspace member | App authentication, see [Authentication](#authentication) |
+| Published to the internet | Never | Yes, through the publishing controls |
+| Records in ordinary tables | Every member reads and writes all of them | Table directives decide |
+| Members, sharing, chat messages | Available | Not available |
+
+- Choose by who opens the app. Ask when the request doesn't make it clear, for example "a portal" that could be for staff or for customers.
+- Do not add login, signup, or account pages, page `visibility` that needs a login, or `auth` to a private app; the push rejects them.
+- When people must only see their own records in a private app, give the table `@confidential`. See "Who can see the records" in `turbofy-platform`. Filtering by the current user in a block does not protect the data.
+- To make a private app public, set `privateApp: false` in `buildApp()`. Do this only when the user asks for it. The other way round works only in the app's settings in Turbofy; `app.ts` can't do it. Omitting `privateApp` keeps the current setting.
+- Listing workspace members, sharing a record, and sending a chat message are described under "Private apps: people, sharing, and messages" in `turbofy-blocks`.
 
 ## App tree
 
@@ -143,6 +160,8 @@ Use `block_type_check` before pushing source changes. See `turbofy-blocks` for c
 At runtime, type and instance dictionaries are merged into `config.copies`; the active locale wins over the default locale, and instance values win within a locale. Do not manually construct the copies wrapper in dynamic-field code.
 
 ## Authentication
+
+For public apps only. In a private app everyone is already signed in with their Turbofy account.
 
 Enable authentication in `buildApp`:
 
